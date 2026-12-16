@@ -1,0 +1,233 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css">
+<style>
+  html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #dfe6ee; }
+  #status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px;
+            text-align: center; font: 14px sans-serif; color: #3a4350; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="status">Loading 3D map…</div>
+<!-- Pinned versions, loaded from a CDN. To work offline, download both files into assets/ and point these two tags at them. -->
+<script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/maplibre-contour@0.1.0/dist/index.min.js"></script>
+<script>
+(function () {
+  var INIT = __INIT__; // {lat, lng, zoom, bearing, accent}
+  var STYLE = 'https://tiles.openfreemap.org/styles/liberty';
+  var DEM_TILES = ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'];
+  // Switches, so a misbehaving feature can be turned off in one place.
+  var ENABLE_TERRAIN = true, ENABLE_SKY = true, ENABLE_CONTOURS = true;
+  var TERRAIN_EXAGGERATION = 1.5;  // ground relief
+  var BUILDING_EXAGGERATION = 1.6; // taller buildings
+
+  var map = null, ready = false, pins = [];
+  var terrainActive = false;
+  function dropTerrain(why) {
+    if (!terrainActive || !map) return;
+    terrainActive = false;
+    try { map.setTerrain(null); } catch (e) {}
+    post('onLog', '[page] terrain turned off: ' + why);
+  }
+  ['error', 'warn'].forEach(function (level) {
+    var orig = console[level];
+    console[level] = function () {
+      try {
+        var text = Array.prototype.map.call(arguments, function (a) { return (a && a.message) || String(a); }).join(' ');
+        if (/elevation maxzoom|source\.maxzoom|terrain/i.test(text) && !/same source/i.test(text)) dropTerrain(text.slice(0, 80));
+      } catch (e) {}
+      return orig.apply(console, arguments);
+    };
+  });
+  var pending = { markers: [], fly: null, locate: false };
+
+  function status(msg) { var el = document.getElementById('status'); if (el) { el.textContent = msg; el.style.display = msg ? 'flex' : 'none'; } }
+  window.onerror = function (msg, src, line) { if (/wrap|elevation|terrain/i.test(String(msg))) dropTerrain(String(msg).slice(0, 80)); status('3D map error: ' + msg + ' (' + line + ')'); post('onLog', 'error: ' + msg + ' @' + line); };
+
+  function post(name) {
+    try {
+      if (window.AndroidBridge && window.AndroidBridge[name]) {
+        window.AndroidBridge[name].apply(window.AndroidBridge, Array.prototype.slice.call(arguments, 1));
+      }
+    } catch (e) {}
+  }
+
+  function drawMarkers() {
+    pins.forEach(function (m) { m.remove(); });
+    pins = pending.markers.map(function (p) {
+      return new maplibregl.Marker({ color: INIT.accent }).setLngLat([p.lng, p.lat]).addTo(map);
+    });
+  }
+  function locate() {
+    if (!navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      map.flyTo({ center: [pos.coords.longitude, pos.coords.latitude], zoom: 16, duration: 1200 });
+    }, function () {}, { enableHighAccuracy: true, timeout: 10000 });
+  }
+
+  window.partner = {
+    setMarkers: function (list) { pending.markers = list || []; if (ready) drawMarkers(); },
+    flyTo: function (lat, lng, zoom) {
+      if (ready) map.flyTo({ center: [lng, lat], zoom: zoom, duration: 1200 });
+      else pending.fly = { lat: lat, lng: lng, zoom: zoom };
+    },
+    locate: function () { if (ready) locate(); else pending.locate = true; }
+  };
+
+  if (typeof maplibregl === 'undefined') { status('Could not load the map library.'); post('onLog', 'maplibregl undefined'); post('onError'); return; }
+
+  post('onLog', '[page] build 5: terrain 512px dem, maxZoom 15.9, console safety net');
+  post('onLog', '[page] maplibre-gl ' + maplibregl.getVersion() + ' loaded; contour plugin: ' + (typeof mlcontour !== 'undefined'));
+  map = new maplibregl.Map({
+    container: 'map',
+    style: STYLE,
+    center: [INIT.lng, INIT.lat],
+    zoom: Math.min(INIT.zoom, 15.5),
+    maxZoom: 15.9,       // elevation data stops at zoom 15; asking for more breaks terrain
+    bearing: INIT.bearing,
+    pitch: 60,
+    maxPitch: 60,        // the tilt is set by the app's 2D/3D toggle, not by gestures
+    touchPitch: false,
+    canvasContextAttributes: { antialias: true },
+    attributionControl: { compact: true }
+  });
+
+  function firstSymbolId() {
+    var layers = map.getStyle().layers;
+    for (var i = 0; i < layers.length; i++) if (layers[i].type === 'symbol') return layers[i].id;
+    return undefined;
+  }
+
+  // Contour lines from the same elevation tiles. Optional: any failure here leaves the rest of the map alone.
+  function addContours() {
+    try {
+      if (typeof mlcontour === 'undefined') { post('onLog', 'contour plugin not loaded'); return; }
+      var demSource = new mlcontour.DemSource({ url: DEM_TILES[0], encoding: 'terrarium', maxzoom: 13, worker: false, timeoutMs: 30000 });
+      demSource.setupMaplibre(maplibregl);
+      map.addSource('partner-contours', {
+        type: 'vector', maxzoom: 15,
+        tiles: [demSource.contourProtocolUrl({
+          thresholds: { 10: [200, 1000], 11: [100, 500], 12: [50, 200], 13: [20, 100], 14: [10, 50], 15: [10, 50] },
+          contourLayer: 'contours', elevationKey: 'ele', levelKey: 'level', extent: 4096, buffer: 1
+        })]
+      });
+      var before = map.getLayer('partner-buildings') ? 'partner-buildings' : firstSymbolId();
+      map.addLayer({
+        id: 'partner-contour-lines', type: 'line', source: 'partner-contours', 'source-layer': 'contours',
+        paint: { 'line-color': 'rgba(122, 84, 46, 0.55)', 'line-width': ['match', ['get', 'level'], 1, 1.3, 0.5] }
+      }, before);
+      map.addLayer({
+        id: 'partner-contour-labels', type: 'symbol', source: 'partner-contours', 'source-layer': 'contours',
+        filter: ['>', ['get', 'level'], 0],
+        layout: { 'symbol-placement': 'line', 'text-size': 10, 'text-font': ['Noto Sans Regular'],
+                  'text-field': ['concat', ['number-format', ['get', 'ele'], {}], ' m'] },
+        paint: { 'text-color': '#6b4f2f', 'text-halo-color': 'rgba(255,255,255,0.85)', 'text-halo-width': 1 }
+      });
+    } catch (e) { post('onLog', 'contours: ' + e.message); }
+  }
+
+  function setup() {
+    var labelsBelow = firstSymbolId();
+
+    // 1. Terrain: elevation from AWS Terrain Tiles. Hillshade and terrain use two separate sources (a shared one hurts rendering).
+    //    The hillshade source loads first; real terrain and contours switch on only once elevation tiles have arrived, and not from
+    //    inside the event callback (changing terrain mid-render froze the render loop). If the elevation host cannot be reached the
+    //    map still draws, flat but tilted, with 3D buildings.
+    var demAttribution = 'Terrain: AWS Terrain Tiles (Mapzen, USGS, NASA SRTM and others)';
+    map.addSource('partner-dem-shade', { type: 'raster-dem', tiles: DEM_TILES, tileSize: 256, maxzoom: 15, encoding: 'terrarium', attribution: demAttribution });
+    // tileSize 512 (the tiles are 256px) keeps the elevation zoom the map asks for within the source's maxzoom of 15.
+    map.addSource('partner-dem', { type: 'raster-dem', tiles: DEM_TILES, tileSize: 512, maxzoom: 15, encoding: 'terrarium' });
+    map.addLayer({
+      id: 'partner-hillshade', type: 'hillshade', source: 'partner-dem-shade',
+      paint: {
+        'hillshade-exaggeration': 0.45, 'hillshade-illumination-direction': 335,
+        'hillshade-shadow-color': '#3a3a4a', 'hillshade-highlight-color': '#ffffff', 'hillshade-accent-color': '#6a6a78'
+      }
+    }, map.getLayer('water') ? 'water' : labelsBelow);
+    var terrainOn = false;
+    function enableTerrain() {
+      post('onLog', '[page] enabling terrain');
+      try { if (ENABLE_TERRAIN) { map.setTerrain({ source: 'partner-dem', exaggeration: TERRAIN_EXAGGERATION }); terrainActive = true; } } catch (err) { post('onLog', 'terrain: ' + err.message); }
+      if (ENABLE_CONTOURS) setTimeout(addContours, 300);
+    }
+    map.on('sourcedata', function (e) {
+      if (terrainOn || e.sourceId !== 'partner-dem-shade' || !e.isSourceLoaded) return;
+      terrainOn = true;
+      setTimeout(enableTerrain, 500);
+    });
+    setTimeout(function () { if (!terrainOn) post('onLog', 'elevation tiles did not load: terrain off'); }, 12000);
+
+    // 2. Sky and haze at the horizon.
+    try {
+      if (ENABLE_SKY) map.setSky({
+        'sky-color': '#79b2ea', 'sky-horizon-blend': 0.5,
+        'horizon-color': '#f2ede4', 'horizon-fog-blend': 0.6,
+        'fog-color': '#e9e9ef', 'fog-ground-blend': 0.55,
+        'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 10, 1, 12, 0]
+      });
+    } catch (e) {}
+
+    // 3. Lighting, so building walls shade differently by direction.
+    try { map.setLight({ anchor: 'map', position: [1.15, 210, 45], color: '#fff2dc', intensity: 0.45 }); } catch (e) {}
+
+    // 4. Buildings: taller, coloured by height, lit, with a vertical gradient.
+    if (map.getLayer('building-3d')) map.removeLayer('building-3d');
+    if (map.getSource('openmaptiles')) {
+      var h = ['to-number', ['coalesce', ['get', 'render_height'], 5]];
+      var base = ['to-number', ['coalesce', ['get', 'render_min_height'], 0]];
+      map.addLayer({
+        id: 'partner-buildings', type: 'fill-extrusion', source: 'openmaptiles', 'source-layer': 'building', minzoom: 13,
+        paint: {
+          'fill-extrusion-height': ['*', h, BUILDING_EXAGGERATION],
+          'fill-extrusion-base': ['*', base, BUILDING_EXAGGERATION],
+          'fill-extrusion-color': ['interpolate', ['linear'], h,
+            0, '#ebe6dd', 12, '#e2d6c3', 30, '#cdb9a2', 80, '#a99a98', 200, '#8782a6'],
+          'fill-extrusion-opacity': 0.93,
+          'fill-extrusion-vertical-gradient': true
+        }
+      }, labelsBelow);
+
+      // 5. Labels: the tile data has no building names, so show house numbers up close (POI names come from the style).
+      map.addLayer({
+        id: 'partner-housenumbers', type: 'symbol', source: 'openmaptiles', 'source-layer': 'housenumber', minzoom: 17,
+        layout: { 'text-field': ['get', 'housenumber'], 'text-font': ['Noto Sans Regular'], 'text-size': 11, 'text-pitch-alignment': 'viewport' },
+        paint: { 'text-color': '#4b4b55', 'text-halo-color': 'rgba(255,255,255,0.9)', 'text-halo-width': 1.2 }
+      });
+    }
+
+    // (6. Contour lines are added by addContours(), once terrain is on.)
+
+    map.on('moveend', function () {
+      var c = map.getCenter();
+      post('onCamera', c.lat, c.lng, map.getZoom(), map.getBearing());
+    });
+
+    post('onLog', '[page] setup done: terrain/sky/buildings requested');
+    ready = true;
+    drawMarkers();
+    if (pending.fly) { window.partner.flyTo(pending.fly.lat, pending.fly.lng, pending.fly.zoom); pending.fly = null; }
+    if (pending.locate) { pending.locate = false; locate(); }
+    post('onReady');
+  }
+
+  // 'style.load' fires as soon as the style is parsed; 'load' can stall if any one resource fails.
+  var started = false;
+  map.on('style.load', function () {
+    if (started) return; started = true;
+    try { setup(); status(''); } catch (e) { status('3D setup failed: ' + e.message); post('onLog', 'setup: ' + e.message); post('onError'); }
+  });
+  map.on('error', function (e) {
+    var m = (e && e.error && e.error.message) || 'unknown';
+    post('onLog', 'map error: ' + m + (e.sourceId ? ' [source ' + e.sourceId + ']' : ''));
+    if (!started) status('Map style failed to load: ' + m);
+    if (/elevation maxzoom/.test(m)) { try { map.setTerrain(null); post('onLog', '[page] terrain turned off after elevation error'); } catch (x) {} }
+  });
+})();
+</script>
+</body>
+</html>

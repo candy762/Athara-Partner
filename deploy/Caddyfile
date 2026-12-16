@@ -1,0 +1,9 @@
+# Caddy gets and renews the HTTPS certificate for {$DOMAIN} by itself (ports 80 and 443 must reach this server).
+{$DOMAIN} {
+	encode zstd gzip
+	# posts accept up to MAX_POST_REQUEST_BYTES (250 MB by default)
+	request_body {
+		max_size 260MB
+	}
+	reverse_proxy backend:8080
+}

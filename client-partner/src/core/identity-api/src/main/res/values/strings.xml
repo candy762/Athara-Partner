@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="identityapi_account_partner">Partner</string>
+    <string name="identityapi_account_partner_desc">For companies and sole traders: customers, orders and revenue.</string>
+    <string name="identityapi_title_sign_up_partner">Create your partner account</string>
+    <string name="identityapi_title_setup_partner">Set up your partner account</string>
+    <string name="identityapi_label_name_partner">Partner name</string>
+    <string name="identityapi_label_industry_partner">Industry</string>
+    <string name="identityapi_label_registration_partner">Partner registration / tax ID (optional)</string>
+</resources>

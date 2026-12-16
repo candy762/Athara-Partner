@@ -1,0 +1,294 @@
+name: CI
+
+# Android (client-personal + client-partner) and the Rust backend in one workflow.
+#
+#  - Android : push to main, or run manually. Unchanged from the old Android workflow.
+#  - Backend : any push or pull request that touches backend/** or this file (as before).
+#              Needs the "changes" job because workflow-level path filters would also
+#              restrict the Android job.
+#
+# The two build jobs are independent: a backend failure does not stop the Android build.
+#
+# Manual run with "fix_format" ticked: runs cargo fmt on backend/ and commits the result
+# to the branch you ran it on. Nothing else runs. Push any commit afterwards (or re-run
+# the workflow) to get a normal CI run, because pushes made with GITHUB_TOKEN don't
+# trigger workflows.
+#
+# Backend tests run against a real PostgreSQL service (DATABASE_URL_TEST), so the integration
+# tests in backend/tests/api.rs actually execute instead of skipping themselves.
+#
+# build-backend-arm64 cross-compiles a static aarch64 (musl) binary for the phone (proot-distro
+# Ubuntu) and uploads it as the "backend-aarch64" artifact (a .tar.gz, which keeps the +x bit).
+# Runs on backend changes, or manually. It does not wait for the tests.
+#
+# One notification at the end reports the combined result of every job.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      fix_format:
+        description: 'Run cargo fmt on the backend and commit the result (skips the Android build)'
+        type: boolean
+        default: false
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # Manual only: formats backend/ and commits it back to the branch.
+  format:
+    name: Auto-format backend (cargo fmt)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.fix_format }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: cargo fmt
+        working-directory: backend
+        run: cargo fmt
+      - name: Commit formatting
+        run: |
+          if git diff --quiet; then
+            echo "Nothing to format."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "style: cargo fmt"
+          git push
+
+  # Decides whether the backend job is needed (push / PR only).
+  changes:
+    name: Detect backend changes
+    if: ${{ github.event_name != 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            backend:
+              - 'backend/**'
+              - '.github/workflows/ci.yml'
+
+  backend:
+    name: Backend (fmt, check, clippy, test)
+    needs: changes
+    if: ${{ needs.changes.outputs.backend == 'true' }}
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app
+          POSTGRES_DB: app_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U app -d app_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # The database name must end in _test (the test helper asserts it).
+      DATABASE_URL_TEST: postgresql://app:app@localhost:5432/app_test
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+      - run: cargo fmt --check
+      - run: cargo check --all-targets
+      # Style lints that fire on existing code (large ApiError, `&mut *tx`, Result<_, ()>) are allowed;
+      # every other clippy warning still fails the build.
+      - run: >-
+          cargo clippy --all-targets --
+          -D warnings
+          -A clippy::result_large_err
+          -A clippy::result_unit_err
+          -A clippy::explicit_auto_deref
+      - run: cargo test
+
+  # Static aarch64 binary for the phone. musl + cargo-zigbuild = no glibc version dependency.
+  build-backend-arm64:
+    name: Build backend (aarch64 for phone)
+    needs: changes
+    if: ${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && !inputs.fix_format) || needs.changes.outputs.backend == 'true') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+          key: aarch64-musl
+      - name: Install cargo-zigbuild
+        run: pip install cargo-zigbuild
+      - name: Build release binary
+        working-directory: backend
+        run: cargo zigbuild --release --target aarch64-unknown-linux-musl
+      - name: Package
+        run: |
+          file backend/target/aarch64-unknown-linux-musl/release/backend-rust
+          mkdir out
+          cp backend/target/aarch64-unknown-linux-musl/release/backend-rust out/
+          cp backend/.env.example out/
+          tar -czf backend-aarch64.tar.gz -C out .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backend-aarch64
+          path: backend-aarch64.tar.gz
+          if-no-files-found: error
+
+  # One job = one log. The repo holds two independent Android builds
+  # (client-personal, client-partner). Each has its own settings.gradle.kts and its own
+  # gradlew + gradle/wrapper, so every Gradle step runs inside the client's folder.
+  #
+  # Order: test personal -> test partner -> build both APKs.
+  # Both test steps always run (so one log shows every failure); the APK is only
+  # built if both passed.
+  android:
+    name: Test 2 clients & Build both clients
+    if: ${{ (github.event_name == 'workflow_dispatch' && !inputs.fix_format) || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+    runs-on: ubuntu-latest
+
+    # A newer run on the same branch cancels the Android run still in progress.
+    # Job-level on purpose: a workflow-level group would also cancel backend runs.
+    concurrency:
+      group: android-${{ github.ref }}
+      cancel-in-progress: true
+
+    permissions:
+      contents: read
+      actions: read
+
+    steps:
+      - name: Checkout Codebase
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      # ---- Tests: both clients ----
+      - name: Test client-personal
+        working-directory: client-personal
+        run: |
+          chmod +x gradlew
+          ./gradlew check
+
+      - name: Test client-partner
+        if: ${{ !cancelled() }}
+        working-directory: client-partner
+        run: |
+          chmod +x gradlew
+          ./gradlew check
+
+      # ---- Build: both clients (skipped if any test step failed) ----
+      - name: Get commit message for artifact name
+        id: vars
+        run: |
+          MSG="$(git log -1 --format=%s | sed 's/[^A-Za-z0-9._-]\+/-/g; s/^-//; s/-$//' | cut -c1-50)"
+          echo "commit_msg=${MSG:-commit}" >> "$GITHUB_OUTPUT"
+
+      - name: Assemble Debug APK (client-personal)
+        working-directory: client-personal
+        run: ./gradlew assembleDebug
+
+      - name: Upload Debug APK (client-personal)
+        uses: actions/upload-artifact@v4
+        with:
+          name: apkD-personal-${{ steps.vars.outputs.commit_msg }}
+          path: client-personal/src/app/application/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: Assemble Debug APK (client-partner)
+        working-directory: client-partner
+        run: ./gradlew assembleDebug
+
+      - name: Upload Debug APK (client-partner)
+        uses: actions/upload-artifact@v4
+        with:
+          name: apkD-partner-${{ steps.vars.outputs.commit_msg }}
+          path: client-partner/src/app/application/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: Archive Reports & Logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verification-reports-and-logs
+          path: |
+            client-personal/**/build/reports/
+            client-personal/**/build/test-results/
+            client-partner/**/build/reports/
+            client-partner/**/build/test-results/
+          retention-days: 14
+
+  # Runs after every other job, whatever happened to them, and reports one combined status.
+  # Skipped jobs (e.g. backend on a docs-only push) don't count as failures.
+  notify:
+    name: Notify phone
+    needs: [changes, backend, build-backend-arm64, android, format]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Notify phone on completion
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          WORKFLOW: ${{ github.workflow }}
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "$NTFY_TOPIC" ]; then
+            echo "::error::The NTFY_TOPIC secret is missing or empty. Add it under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          case " $RESULTS " in
+            *" failure "*)   STATUS=failure;   TAG=x ;;
+            *" cancelled "*) STATUS=cancelled; TAG=warning ;;
+            *)               STATUS=success;   TAG=white_check_mark ;;
+          esac
+          # Accept a bare topic name, or a pasted URL like ntfy.sh/<topic> or https://ntfy.sh/<topic>.
+          TOPIC="$(printf '%s' "$NTFY_TOPIC" | tr -d '[:space:]')"
+          TOPIC="${TOPIC#https://}"
+          TOPIC="${TOPIC#ntfy.sh/}"
+          echo "Job results: $RESULTS -> $STATUS"
+          echo "Publishing to ntfy topic with ${#TOPIC} characters (name hidden)."
+          curl -sS --fail-with-body --retry 3 -m 20 \
+               -H "Title: GitHub Action Finished" \
+               -H "Priority: high" \
+               -H "Tags: $TAG" \
+               -H "Click: $RUN_URL" \
+               -d "Workflow '$WORKFLOW' finished with status: $STATUS" \
+               "https://ntfy.sh/$TOPIC"
+          echo

@@ -1,0 +1,41 @@
+[package]
+name = "backend-rust"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+
+[dependencies]
+axum = { version = "0.7", features = ["multipart"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "time", "net", "sync", "fs", "io-util"] }
+tokio-util = { version = "0.7", features = ["io"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "derive", "json", "migrate", "macros"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+argon2 = "0.5"
+jsonwebtoken = "9"
+sha2 = "0.10"
+hmac = "0.12"
+hex = "0.4"
+subtle = "2"
+rand = "0.8"
+base64 = "0.22"
+uuid = { version = "1", features = ["v4"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+image = { version = "0.25.5", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp", "tiff"] }
+libheif-rs = { version = "1", optional = true }
+regex = "1"
+unicode-normalization = "0.1"
+unicode-properties = "0.1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+dotenvy = "0.15"
+
+[features]
+default = []
+# HEIC/HEIF/AVIF uploads for /v1/me/photo (needs the libheif system library, see README).
+heif = ["dep:libheif-rs"]
+
+[profile.release]
+lto = "thin"
+strip = true

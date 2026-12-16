@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="personal_wordmark_description">Athara</string>
+    <string name="personal_refresh_feed">Refresh feed</string>
+    <string name="personal_search_hint">Search destinations, people, or topics...</string>
+    <string name="personal_filter_all">All</string>
+    <string name="personal_tab_home">Home</string>
+    <string name="personal_tab_transport">Transport</string>
+    <string name="personal_tab_messages">Messages</string>
+    <string name="personal_tab_places">Places</string>
+    <string name="personal_tab_saved">Saved</string>
+    <string name="personal_tab_notifications">Notifications</string>
+    <string name="personal_tab_login">Log in</string>
+    <string name="personal_profile_login">Mobile: %1$s</string>
+    <string name="personal_profile_close">Close</string>
+    <string name="personal_action_sign_out">Sign out</string>
+
+    <string name="personal_receive_amount_label">Amount</string>
+    <string name="personal_receive_cancel">Cancel</string>
+    <string name="personal_receive_done">Done</string>
+
+    <string name="personal_balance_line">Balance: %1$s (test money)</string>
+    <string name="personal_balance_set">Set balance</string>
+    <string name="personal_balance_title">Set test balance</string>
+    <string name="personal_balance_hint">This is fake money for testing. Nothing here is real.</string>
+    <string name="personal_balance_save">Save</string>
+
+    <string name="personal_setup_back_title">Go back to sign-up?</string>
+    <string name="personal_setup_back_message">Your new account will be deleted. You can sign up again any time.</string>
+    <string name="personal_setup_back_confirm">Delete and go back</string>
+    <string name="personal_setup_back_stay">Stay</string>
+
+    <string name="socialfeed_promoted">Promoted</string>
+    <string name="socialfeed_sponsored">Sponsored</string>
+    <string name="socialfeed_reviews">(%1$d reviews)</string>
+    <string name="socialfeed_featured_products">Featured products</string>
+    <string name="socialfeed_see_all">See all (%1$d)</string>
+    <string name="socialfeed_special_offer">Special offer</string>
+    <string name="socialfeed_limited_time">Limited-time promotion</string>
+    <string name="socialfeed_view_menu_offers">View Menu &amp; Offers</string>
+    <string name="socialfeed_more_options">More options</string>
+    <string name="socialfeed_like">Like</string>
+    <string name="socialfeed_comments">Comments</string>
+    <string name="socialfeed_share">Share</string>
+    <string name="socialfeed_save">Save</string>
+    <string name="socialfeed_read_more">Read more</string>
+    <string name="socialfeed_empty_no_place">Add a place to see posts here.</string>
+    <string name="socialfeed_empty_filtered">No posts in the selected categories yet. Pick other categories or select All.</string>
+    <string name="socialfeed_empty">Nothing here yet.</string>
+    <string name="personal_create_currency_desc">Currency: %1$s. Tap to change.</string>
+    <string name="personal_create_balance_desc">Balance %1$s</string>
+    <string name="personal_create_key_plus">Plus</string>
+    <string name="personal_create_key_minus">Minus</string>
+    <string name="personal_create_key_times">Multiply</string>
+    <string name="personal_create_key_divide">Divide</string>
+    <string name="personal_create_key_equals">Equals</string>
+    <string name="personal_create_key_delete">Delete</string>
+    <string name="personal_create_pay">Pay</string>
+    <string name="personal_pay">Pay</string>
+    <string name="personal_create_hint_php_only">Only Philippine peso can be received for now.</string>
+    <string name="personal_card_close">Close card</string>
+    <string name="personal_create_hint_funds">Not enough balance for this amount.</string>
+    <string name="personal_card_waiting">Waiting for the merchant to accept\u2026</string>
+    <string name="personal_pay_complete_title">Payment complete</string>
+    <string name="personal_pay_complete_body">Paid from your balance.</string>
+    <string name="personal_pay_cancelled_title">Payment cancelled</string>
+    <string name="personal_pay_cancelled_body">This payment was cancelled. No money was taken.</string>
+    <string name="personal_pay_expired_title">Request expired</string>
+    <string name="personal_pay_expired_body">Nobody accepted the payment in time. No money was taken. Start again to pay.</string>
+    <string name="personal_pay_failed_title">Payment not started</string>
+    <string name="personal_pay_err_funds">You do not have enough balance for this amount.</string>
+    <string name="personal_pay_err_network">Could not reach the server. Check your connection and try again.</string>
+    <string name="personal_pay_err_rate">Too many tries. Wait a moment and try again.</string>
+    <string name="personal_pay_err_other">Something went wrong. Please try again.</string>
+
+    <string name="personal_ble_card_desc">Payment card. Hold your phone against the partner\'s phone.</string>
+    <string name="personal_ble_searching">Looking for the partner\'s phone\u2026 Hold your phone right next to theirs.</string>
+    <string name="personal_ble_move_closer">Move closer to the partner\'s phone. Touch the phones together.</string>
+    <string name="personal_ble_connecting">Starting the payment\u2026</string>
+    <string name="personal_ble_holding">Keep the phones touching while the partner confirms.</string>
+    <string name="personal_ble_holding_to">Paying %1$s. Keep the phones touching while they confirm.</string>
+    <string name="personal_ble_reduced">The partner will see your request and confirm it in person.</string>
+    <string name="personal_ble_reduced_to">Paying %1$s. They will see your request and confirm it in person.</string>
+    <string name="personal_ble_unsupported">This phone has no Bluetooth Low Energy, so it cannot pay this way.</string>
+    <string name="personal_ble_off">Bluetooth is off. Turn it on to pay.</string>
+    <string name="personal_ble_needs_permission">Allow nearby devices access so your phone can find the partner.</string>
+    <string name="personal_ble_location_off">Turn on location so Android lets your phone scan for the partner (this phone\'s Android version needs it).</string>
+    <string name="personal_ble_allow">Allow</string>
+    <string name="personal_ble_open_settings">Bluetooth settings</string>
+    <string name="personal_ble_open_location">Location settings</string>
+    <string name="personal_pay_nopartner_title">No partner found</string>
+    <string name="personal_pay_nopartner_body">Could not find the partner\'s phone. Make sure they are collecting payment, then try again with the phones touching. No money was taken.</string>
+    <string name="personal_pay_err_over_limit">This amount is over the limit for Bluetooth payments. Try a smaller amount.</string>
+    <string name="personal_pay_err_daily">You have reached the daily limit for Bluetooth payments.</string>
+</resources>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="identityapi_account_personal">Personal</string>
+    <string name="identityapi_account_personal_desc">For individuals: manage your own profile and activity.</string>
+    <string name="identityapi_title_sign_up_personal">Create your personal account</string>
+    <string name="identityapi_title_setup_personal">Set up your personal account</string>
+    <string name="identityapi_label_name_personal">Full name</string>
+</resources>

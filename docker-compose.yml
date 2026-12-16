@@ -1,0 +1,42 @@
+# Local/dev stack: PostgreSQL + backend.   JWT_SECRET=$(openssl rand -base64 48) docker compose up --build
+# The API is on http://localhost:8080 (Android emulator: http://10.0.2.2:8080).
+# This file is for local development. For a server with HTTPS, Globe Labs SMS and backups use deploy/compose.yaml
+# (see docs/DEPLOY_VPS.md).
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-app}
+      POSTGRES_DB: app
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d app"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      DATABASE_URL: postgresql://app:${POSTGRES_PASSWORD:-app}@db:5432/app
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET, e.g. JWT_SECRET=$(openssl rand -base64 48)}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8080}
+      OTP_SENDER: ${OTP_SENDER:-console}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      GOOGLE_CLIENT_IDS: ${GOOGLE_CLIENT_IDS:-}
+    volumes:
+      - media:/data
+
+volumes:
+  pgdata:
+  media:
